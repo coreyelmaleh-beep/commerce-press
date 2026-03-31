@@ -1088,7 +1088,7 @@ function RegisterGrid({ quotes, role, CP, onView, onEdit, onDupe, onVersion, onA
   );
 }
 
-function Register({ quotes, role, onNew, onView, onEdit, onAdv, onDelete, onDupe, onVersion, onExportAll }) {
+function Register({ quotes, role, onNew, onView, onEdit, onAdv, onDelete, onDupe, onVersion, onExportAll, onClearData }) {
   const [filt, setFilt] = useState("All");
   const [q,    setQ]    = useState("");
   const [cDel, setCDel] = useState(null);
@@ -1138,6 +1138,7 @@ function Register({ quotes, role, onNew, onView, onEdit, onAdv, onDelete, onDupe
         </div>
         <div style={{ display:"flex", gap:6 }}>
           <Btn onClick={onExportAll}>↓ Export all Excel</Btn>
+          {role==="Admin"&&<Btn onClick={onClearData} danger>Clear all data</Btn>}
           {(role==="Salesperson"||role==="Admin")&&<Btn onClick={onNew} bg="#1e3a5f" col="#fff">+ New quote</Btn>}
         </div>
       </div>
@@ -1148,7 +1149,10 @@ function Register({ quotes, role, onNew, onView, onEdit, onAdv, onDelete, onDupe
           onView={onView} onEdit={onEdit} onDupe={onDupe} onVersion={onVersion}
           onAdv={onAdv} setCDel={setCDel}/>
       </div>
-      {role!=="Admin"&&<div style={{ fontSize:11, color:"#c4c9d4", marginTop:6 }}>Switch to Admin role to delete quotes.</div>}
+      <div style={{ marginTop:6, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+        <div style={{ fontSize:11, color:"#9ca3af" }}>💾 Quotes are saved automatically in this browser</div>
+        {role!=="Admin"&&<div style={{ fontSize:11, color:"#c4c9d4" }}>Switch to Admin role to delete quotes or clear all data.</div>}
+      </div>
     </div>
   );
 }
@@ -1158,13 +1162,39 @@ function Register({ quotes, role, onNew, onView, onEdit, onAdv, onDelete, onDupe
 // ─────────────────────────────────────────────
 export default function App() {
   const [view,   setView]   = useState("reg");
-  const [quotes, setQuotes] = useState(DEMO);
+  // Load quotes from localStorage on startup; fall back to DEMO if nothing saved
+  const [quotes, setQuotes] = useState(() => {
+    try {
+      const saved = localStorage.getItem('cp_quotes');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch(e) { /* ignore parse errors */ }
+    return DEMO;
+  });
   const [ed,     setEd]     = useState(blankQuote());
   const [cur,    setCur]    = useState(null);
   const [role,   setRole]   = useState("Salesperson");
   const [lists,  setLists]  = useState(INIT_LISTS);
 
   const upsert = (q) => setQuotes(p=>{ const i=p.findIndex(x=>x.id===q.id); if(i>=0){const n=[...p];n[i]=q;return n;} return [q,...p]; });
+
+  // Persist every quotes change to localStorage (debounced 500ms)
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try { localStorage.setItem('cp_quotes', JSON.stringify(quotes)); } catch(e) {}
+    }, 500);
+    return () => clearTimeout(t);
+  }, [quotes]);
+
+  // Admin: wipe localStorage and reset to empty
+  const [confirmClear, setConfirmClear] = useState(false);
+  const clearAllData = () => {
+    try { localStorage.removeItem('cp_quotes'); } catch(e) {}
+    setQuotes([]); setView('reg'); setCur(null);
+    setConfirmClear(false);
+  };
 
   const openNew  = ()  => { const b=blankQuote(); setEd(b); setView("form"); };
   const openEdit = q   => { setEd({...q}); setView("form"); };
@@ -1209,6 +1239,13 @@ export default function App() {
         @media print{nav,button{display:none!important}}
       `}</style>
 
+      {confirmClear && (
+        <Confirm
+          msg="Delete ALL quotes and clear saved data? This cannot be undone."
+          onOk={clearAllData}
+          onCancel={()=>setConfirmClear(false)}
+        />
+      )}
       <nav style={S.nav}>
         <div style={{ display:"flex", alignItems:"center", gap:10 }}>
           {view!=="reg"
@@ -1238,7 +1275,7 @@ export default function App() {
         </div>
       </nav>
 
-      {view==="reg"      && <Register quotes={quotes} role={role} onNew={openNew} onView={openView} onEdit={openEdit} onAdv={adv} onDelete={delQ} onDupe={openDupe} onVersion={openVersion} onExportAll={()=>exportAllXLSX(quotes)}/>}
+      {view==="reg"      && <Register quotes={quotes} role={role} onNew={openNew} onView={openView} onEdit={openEdit} onAdv={adv} onDelete={delQ} onDupe={openDupe} onVersion={openVersion} onExportAll={()=>exportAllXLSX(quotes)} onClearData={()=>setConfirmClear(true)}/>}
       {view==="form"     && <QuoteForm d={ed} setD={setEd} onNavigateBack={backFromForm} onSubmitForEstimating={submitForEstimating} role={role} lists={lists}/>}
       {view==="detail"   && cur && <QuoteDetail q={cur} quotes={quotes} role={role} onBack={()=>setView("reg")} onEdit={()=>openEdit(cur)} onAdv={dir=>adv(cur.id,dir)} onItemsChange={items=>updateItems(cur.id,items)} onVersionQuote={()=>openVersion(cur)} onSwitchVersion={switchVersion} lists={lists}/>}
       {view==="settings" && <DropdownSettings lists={lists} setLists={setLists} onBack={()=>setView("reg")}/>}
